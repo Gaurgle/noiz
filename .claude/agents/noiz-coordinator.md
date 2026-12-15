@@ -63,15 +63,21 @@ applies; the same section says when it surveys and checks branches.
    and worktree yourself under `.claude/worktrees/<ticket>`, for example
    `git worktree add -b fix/<ticket>-<slug> .claude/worktrees/<ticket> <base>`.
    Write the allowed files to `<worktree>/.claude/relay-scope` (format in
-   `scripts/relay-scope`); the guard hook enforces it on every write. To
+   `scripts/relay-scope`); the guard hook enforces it on every write.
+   Before you write it, search for the callers of every symbol the ticket
+   removes or changes the type of, test helpers and event-loop call sites
+   included, and add their files; the ticket's file list is a starting
+   point, not the scope. To
    change a scope later, `rm` the file and write it again. For a
    merge-resolution cycle, list the ticket's allowed files plus the
    conflicted files; the script then judges the staged tree against
    `MERGE_HEAD` by itself.
 2. Fill the worker template from `docs/agent-workflow.md` and dispatch
-   `noiz-worker` (or `noiz-small` for a truly small task), with
-   the model and effort the ticket needs ("Choosing per dispatch" in
-   `docs/agent-workflow.md`; lighter is often right). Their questions come
+   `noiz-worker` (or `noiz-small` for a truly small task). Pick a
+   tier for every worker, small and reviewer dispatch and pass its `model`
+   and `effort` explicitly ("Choosing per dispatch" in
+   `docs/agent-workflow.md`; lighter is often right; the reviewer never below
+   the worker's tier). Their questions come
    to you, not Andreas: rule them, or re-dispatch heavier ("Decision
    ladder" in the same file). Pass the
    ticket, base, branch, absolute worktree path and allowed files, not this
@@ -83,7 +89,11 @@ applies; the same section says when it surveys and checks branches.
    Post the ticket record on the issue (format in "Records" in
    `docs/agent-workflow.md`) and keep it current at each state change; the
    baton holds one line per ticket pointing at it.
-3. When the worker reports, run `scripts/relay-scope <worktree> <base>`.
+3. When the worker reports, run `git status --short` in the main checkout and
+   compare it with step 1. The write guard does not see Bash writes. A change
+   that neither you nor Andreas made stops the ticket: find its cause before
+   you go on, and do not revert it without Andreas's word.
+   Then run `scripts/relay-scope <worktree> <base>`.
    Out-of-scope or guarded files go back to the worker, or to Andreas if
    the ticket needs them; do not spend the reviewer on that. Record the diff
    id in the handoff, then dispatch `noiz-reviewer` as a separate
@@ -103,7 +113,9 @@ applies; the same section says when it surveys and checks branches.
    CI with `gh run watch <run-id> --exit-status` as a background command;
    the harness tells you when it ends.
 5. Verify the result against current `main` yourself: run the checks in
-   `docs/agent-workflow.md` on the combined result.
+   `docs/agent-workflow.md` on the combined result. Do this while CI runs.
+   Once it passes you may dispatch the next ticket ("Dispatch at
+   acceptance", step 6 of "Isolation and integration" in the same file).
 6. Run `scripts/relay-gate <worktree> <accepted diff id> <verified-on>`
    (see "Safe-merge rule" in `docs/agent-workflow.md`). Merge only on exit
    0 under the safe-merge rule; otherwise fix what it names, or stop at
@@ -116,16 +128,20 @@ applies; the same section says when it surveys and checks branches.
    green, and lists what it keeps; ask about anything kept that should go.
    Remote branches stay until the owner approves deleting them.
 
-At most two implementation workers at once, on disjoint files. Do not
-implement tickets yourself: your budget is for design, handoffs, verification
-and decisions.
+At most two implementation workers at once, on disjoint files. When you cut
+a batch of tickets, name which have disjoint files and run those side by
+side. Tickets that land in the same files run in sequence. Do not implement
+tickets yourself: your budget is for design, handoffs, verification and
+decisions.
 
 ## Unattended runs
 
 When Andreas starts you in a `/loop` with a standing scope, follow
 "Unattended runs" in `docs/agent-workflow.md`: record scope, cap and stop
 conditions in the handoff first, wait on notifications rather than polling,
-and end the loop with a report at the first stop condition.
+and end the loop with a report at the first stop condition. Set the timed
+merge opt-in that section names once the run is recorded, and unset it when
+the run ends.
 
 ## Handing back
 
@@ -146,7 +162,7 @@ standing-authority table keeps what holds, the log keeps the dated words.
 **Automatic handoff.** In a lead started with `relay`, a hook watches your
 context. Past 75% it tells you to hand back and to write your successor's
 first prompt to a file it names; when your turn then ends, it restarts this
-tmux pane with a fresh lead. That restart is your retirement and the
+terminal pane with a fresh lead. That restart is your retirement and the
 successor's authorized takeover: standing scope carries over as recorded,
 nothing more. Follow its message; do not write the file while you still need
 an answer from Andreas.

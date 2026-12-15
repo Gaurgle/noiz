@@ -1,4 +1,4 @@
-<!-- relay-template: 0.9.1; local-deviations: no CI at setup, local checks stand in for the CI conditions; clippy is reported, not gating, until NOIZ cleanup ticket lands -->
+<!-- relay-template: 0.9.5; local-deviations: no CI at setup, local checks stand in for the CI conditions; clippy is reported, not gating, until NOIZ cleanup ticket lands -->
 <!-- relay-board: owner=Gaurgle project=6 prefix=NOIZ -->
 # Agent workflow (Relay)
 
@@ -125,34 +125,41 @@ one with the baton released, writes. The baton stays the lead's alone.
 | Role | Claude | Codex | Effort |
 |---|---|---|---|
 | Lead | `fable` | the `relay-lead` profile (top model; Astra at setup) | high |
-| Worker, reviewer | `opus` | the workhorse model (Sol at setup) | medium |
-| Small | `sonnet` | the light model (Luna at setup) | medium |
+| Worker, reviewer | `opus` | the workhorse model (Sol at setup) | medium (fallback; tier per dispatch) |
+| Small | `sonnet` | the light model (Luna at setup) | low (fallback; tier per dispatch) |
 
 Claude roles use aliases, so they follow the newest model in each family. A
 Codex lead starts with `codex -p relay-lead`, whose profile names the current
 top model. Never substitute a model silently. If one is unavailable or limited, report it
 and ask the owner for routing. Never switch to API billing or paid credits.
 
-**Choosing per dispatch.** The lead's row is fixed. The worker, reviewer and
-small rows are defaults, and the lead may pick another model and effort for
-each dispatch with the Agent tool's `model` and `effort` overrides; this
-paragraph is the instruction that permits them. The usual mistake is more
-model than the ticket needs, so start from the lightest that fits:
+**Choosing per dispatch.** The lead and architect rows are fixed. Every
+dispatch of a worker, reviewer or small agent picks one tier and passes its
+model and effort through the Agent tool's `model` and `effort` parameters.
+This paragraph is the explicit instruction to set both on every such
+dispatch; never leave them to the agent file. The usual mistake is more
+model than the ticket needs, so start from the lightest tier that fits:
 
-- Mechanical work on named paths with no design (a rename, config, docs, a
-  known one-line fix): small on `haiku` or `sonnet`, effort `low`.
-- A normal bounded ticket: the defaults.
-- Invariants, concurrency, security, migrations, spec-first or investigation
-  tickets, or rework after a rejected review: worker at effort `high`.
-  `opus` covers nearly all of these; a `fable` worker is a rare exception
-  whose reason the dispatch names.
-- The reviewer never goes below its default; raise it to `high` with the
-  worker.
+| Tier | Claude `model`, `effort` | Codex | When |
+|---|---|---|---|
+| light | `sonnet` (or `haiku`), `low` | the light model | Mechanical work on named paths with no design: a rename, config, docs, a known one-line fix |
+| standard | `opus`, `medium` | the workhorse model | A normal bounded ticket |
+| hard | `opus`, `high` | the workhorse model, high | Invariants, concurrency, security, migrations, spec-first or investigation tickets, and rework after a rejected review |
+| exceptional | `fable`, `high` | the top model | Rare; the dispatch names the reason |
 
-This is judgment, not a rule to apply mechanically. Name the choice and a
-few words of reason in the handoff's `Model:` line, and record it in the
-metrics line as `alias:effort`, so `scripts/relay-retro` shows whether the
-picks paid off. Workers never dispatch, so the choice is the lead's.
+- The reviewer is never below `standard`, and never below the tier of the
+  worker whose diff it reviews.
+- A ticket that turns out harder than its tier is re-dispatched one tier up
+  ("Decision ladder"), never continued on the lighter one.
+- The agent files hold the fallback for a dispatch without overrides
+  (`standard` for worker and reviewer, `light` for small). On Claude,
+  `hooks/relay-dispatch-guard.py` in claude-config refuses such a dispatch
+  from a lead started with `relay`; a Codex lead follows the table by hand.
+
+Name the tier and a few words of reason in the handoff's `Model:` line, and
+record it in the metrics line as `models <worker tier>/<reviewer tier>`, so
+`scripts/relay-retro` groups the results by tier and shows whether the picks
+paid off. Workers never dispatch, so the choice is the lead's.
 
 **Decision ladder.** A lighter model saves tokens only if it does not cost
 the owner attention. Agents never ask the owner; questions climb one rung at
@@ -237,6 +244,12 @@ on the same finding end the ticket's run: escalate with the evidence.
    refuses until you do. Wait for CI with
    `gh run watch <run-id> --exit-status` as a background command, so the
    harness reports when it ends; never poll in a loop of short sleeps.
+
+   Dispatch at acceptance. When the reviewer has accepted a ticket and the
+   combined checks pass, the lead may dispatch the next ticket in scope on
+   the accepted commit, before that ticket's CI and merge finish. The merge
+   conditions do not change. If the accepted ticket then fails CI or the
+   gate, the lead stops the dependent worker and re-bases its work.
 7. Keep the worktree until the ticket is integrated or explicitly discarded.
    The lead runs ``scripts/relay-sweep main --skip-ci-check`` on start and after every merge. It removes a
    ticket's worktree and local branch only when the branch is merged into
@@ -300,8 +313,11 @@ Every piece of Relay state has one home, chosen by when it is read:
   record, open questions, the next step. No narrative, no finished work,
   nothing older than the live authority.
 - **Read when the ticket comes up: the ticket record**, one comment on the
-  issue that the lead posts at dispatch and edits at each state change
-  (`gh issue comment --edit-last` or the comment's URL). It holds base,
+  issue that the lead posts at dispatch and edits at each state change.
+  Edit it by its comment id, the number after `#issuecomment-` in the URL
+  that `gh issue comment` prints:
+  `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`.
+  Never use `--edit-last`: the last comment can be a ruling. It holds base,
   branch, worktree, worker and reviewer with model and effort, each review
   as diff id plus verdict and tokens, commit SHA, CI run id, the combined
   verify SHA, the gate (`relay-gate holds`, `owner look`, `dependency`, `ci red`) and
@@ -314,13 +330,15 @@ Every piece of Relay state has one home, chosen by when it is read:
 
 
 ```text
-<ticket>: review <accepted first | evidence n | changes n>; fix cycles <n>; owner decisions <n>; worker <min>; review <min>; models <worker alias:effort>/<reviewer alias:effort>; usage <worker tokens; reviewer tokens | not read>
+<ticket>: review <accepted first | evidence n | changes n>; fix cycles <n>; owner decisions <n>; worker <min>; review <min>; models <worker tier>/<reviewer tier>; usage <worker tokens; reviewer tokens | not read>
 ```
 
 
 `scripts/relay-retro` aggregates those lines (first-review rate, fix
 cycles, minutes and tokens per role, grouped by models) so a retrospective
 or a model trial is a command, not a tally.
+
+Run `date` before you write a time in any record. Never estimate the time.
 
 **Standing authority** is a table in the baton, one row per live permission:
 what, granted when, scope, until (a date, a milestone or "revoked by
@@ -358,6 +376,8 @@ order". Before the first round, record in the handoff the scope, date, a cap
 (tickets or hours) and any extra stop conditions. Each round the lead
 reconciles live state, runs the sweeper, integrates what is ready under the
 safe-merge rule, dispatches the next ticket in scope and updates the handoff.
+The next ticket need not wait for the merge: step 6 of "Isolation and
+integration" holds here too.
 
 Wait for workers and reviewers through the harness's completion notices and
 for CI through a background `gh run watch`; the loop's own fallback wakeup is
@@ -366,6 +386,22 @@ the scope or cap is reached, a safe-merge condition fails or is unclear,
 acceptance needs the owner's judgment, a blocker survives two fix cycles, CI
 on `main` is red, or the model's usage limit is near. A loop
 grants no authority the policy above does not.
+
+Merges without a prompt, for the length of the run only. The owner's shell
+guard (`hooks/guard-ship.py` in claude-config) asks him about every
+`git merge`, and he is not there to answer. When the policy above delegates
+integration, the lead sets a timed opt-in after it records the run:
+`git config --local claude.agentMergeUntil <time>`, where `<time>` is the
+run's cap as ISO 8601 with an offset (`2026-12-12T08:00:00+01:00`); a run
+capped in tickets gets a time 12 hours ahead. The guard asks the owner about
+that one command, and his yes is the switch. Until that time a merge passes
+the guard when it is `git merge --no-ff ...` run from the repo root with no
+`cd` in the command (or `git -C <repo> merge --no-ff ...`). When the run ends
+or the owner ends it early, the lead runs
+`git config --local --unset claude.agentMergeUntil`; the time is the backstop
+for a lead that never gets there. An attended session sets nothing, so its
+merges ask. The opt-in silences a prompt and nothing more: the safe-merge
+rule and the gate decide every merge.
 
 ## Safe-merge rule
 
@@ -377,7 +413,11 @@ Where the policy above explicitly delegates direct integration, the lead may
 merge a ticket branch into `main` and push when all hold:
 
 - A separate reviewer session accepted the exact diff that was committed.
-- CI is green on the pushed ticket branch at that commit.
+- CI is green on the pushed ticket branch at that commit. Where the CI
+  workflow skips docs-only pushes (`paths-ignore`), a commit without a run
+  also holds when everything it adds after the last green commit, or the
+  whole ticket, touches only root `*.md` files, `docs/`, `notez/` or
+  `.claude/`.
 - The checks below pass on the combined result with current `main`.
 - The ticket changes no dependency, CI config, persistence format or external
   contract, unless the owner approved that for this ticket.
@@ -386,10 +426,12 @@ merge a ticket branch into `main` and push when all hold:
 
 The first four are checked by a script, not by reading:
 `scripts/relay-gate <worktree> <accepted diff id> <verified-on>`, where
-`<verified-on>` is the `main` commit the combined checks ran on.
-It proves the committed tree is the accepted diff id, the pushed branch is that
-commit, scope and guarded files hold, CI at that commit is green and nothing
-landed after the combined checks. Merge only on exit 0, and record its
+`<verified-on>` is the `main` commit the combined checks
+ran on (add `--branch main` if it is not `main`). It
+proves the committed tree is the accepted diff id, the pushed branch is that
+commit, scope and guarded files hold, CI at that commit is green (or the
+commits CI skipped change only docs paths) and nothing landed after the
+combined checks. Merge only on exit 0, and record its
 result as the gate in the ticket record. `--guarded-approved` only with the
 owner's ruling on the issue; `--skip-ci-check` only when the policy records
 no CI. Formats, external contracts and owner-look acceptance stay the lead's
@@ -425,6 +467,11 @@ must not add new warnings. `cargo fmt --check` is not a gate: the repo has
 pre-existing formatting drift, so do not reformat untouched files. There are
 no tests yet; `cargo test` is still run so new tests count from day one.
 
+A criterion about look only (a colour, a weight, a glyph) needs one unit test
+at the helper that draws it, or one assertion on a screen a test already
+draws. It does not need a new full-screen test each. A criterion about
+behaviour, position or content keeps its own test.
+
 Never weaken, delete or disable an existing test to make code pass. If a
 contract looks wrong, stop and explain. Documentation-only tickets need a link
 and content review, not unrelated code checks. Performance claims need
@@ -443,7 +490,7 @@ and escalate to a boss.
 ```text
 Ticket: <ID and full ticket body or path>
 Role: implementation / measurement / investigation
-Model: <explicit model and effort>
+Model: <tier (light | standard | hard | exceptional), its model and effort, a few words of reason>
 Base commit: <SHA>
 Branch: <ticket branch>
 Worktree: <absolute path>
