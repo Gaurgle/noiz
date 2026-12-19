@@ -71,7 +71,7 @@ Shift toggles remember your last active setting per source.
 
 | Key | Action |
 |-----|--------|
-| `t` | Timer presets: 15m → 45m → 1h → off. Fades out + morse "PAUS" signal |
+| `t` | Timer presets: 15m → 45m → 1h → off. Fades out + morse "AR" (end of message) signal |
 | `h`/`l` or `←`/`→` on the timer row | ±1 minute (select the `tmr` row to tweak) |
 | `Shift`+`h`/`l` or `Shift`+`←`/`→` on the timer row | ±1 second |
 | `m` | Mute/unmute (0.4s fade) |
@@ -129,7 +129,7 @@ Each sample is turned into a seamless loop once at startup: any baked-in fade-ou
 - **Binaural beats**: pure discrete L/R sine tones, no channel bleed
 - **Rain overlay**: wav samples baked into seamless loops at startup (fade trim, resample to device rate, equal-power crossfade, level normalisation)
 - **Visualizer**: spectrum bars for noise, L/R sweep for binaural, rain drops by intensity
-- **Timer**: preset 15m/45m/1h via `t` in the TUI, or any duration via CLI (`30s`, `2h`, etc.). Fades out, plays a morse "PAUS" signal, stays open
+- **Timer**: preset 15m/45m/1h via `t` in the TUI, or any duration via CLI (`30s`, `2h`, etc.). Fades out, plays a morse "AR" (end of message) signal, stays open
 
 ## Stack
 

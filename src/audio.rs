@@ -144,22 +144,19 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
     let mut fade_out_vol = 1.0f32;
     let mut pause_vol = 1.0f32;
 
-    // Timer end signal — morse "PAUS": P(.--.) A(.-) U(..-) S(...)
+    // Timer end signal — morse prosign AR (.-.-.), "end of message", sent as one character
     // Unit=130ms, tone=196Hz (G3), smooth 10ms ramps
     let sig_freq: f32 = 196.0;
     let sig_vol: f32 = 0.18;
     let sig_unit = (sample_rate * 0.13) as usize;
     let sig_ramp = (sample_rate * 0.01) as usize; // 10ms attack/release
     // Pattern: (tone, units) — gaps are silence segments
-    let sig_pattern: [(bool, usize); 23] = [
-        (true, 1), (false, 1), (true, 3), (false, 1),
-        (true, 3), (false, 1), (true, 1), (false, 3),                    // P + gap
-        (true, 1), (false, 1), (true, 3), (false, 3),                    // A + gap
-        (true, 1), (false, 1), (true, 1), (false, 1), (true, 3), (false, 3), // U + gap
-        (true, 1), (false, 1), (true, 1), (false, 1), (true, 1),         // S
+    let sig_pattern: [(bool, usize); 9] = [
+        (true, 1), (false, 1), (true, 3), (false, 1), (true, 1),
+        (false, 1), (true, 3), (false, 1), (true, 1),
     ];
     // Precompute segment start offsets in samples
-    let mut sig_offsets = [0usize; 24];
+    let mut sig_offsets = [0usize; 10];
     for i in 0..sig_pattern.len() {
         sig_offsets[i + 1] = sig_offsets[i] + sig_pattern[i].1 * sig_unit;
     }
