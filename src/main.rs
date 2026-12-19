@@ -14,7 +14,7 @@ use audio::AudioState;
 #[derive(Parser)]
 #[command(name = "noiz", version, about = "Terminal noise generator for focus")]
 struct Cli {
-    /// Noise type: white, pink, brown
+    /// Noise type: pink, clay, brown
     #[arg(default_value = "brown")]
     source: String,
 
@@ -98,8 +98,8 @@ fn render_rain(out: &Path, rain: &str, loops: usize, rate: Option<u32>) -> Resul
 
 fn parse_noise_type(s: &str) -> u8 {
     match s {
-        "white" | "w" => 1,
-        "pink" | "p" => 2,
+        "pink" | "p" => 1,
+        "clay" | "c" => 2,
         "brown" | "b" => 3,
         _ => 3,
     }

@@ -4,7 +4,7 @@
 ![Platform](https://img.shields.io/badge/platform-macOS%20·%20Linux-lightgrey)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Open Source](https://img.shields.io/badge/open%20source-%E2%9D%A4-c4a7e7)
-![Audio](https://img.shields.io/badge/audio-white%20·%20pink%20·%20brown-fab387)
+![Audio](https://img.shields.io/badge/audio-pink%20·%20clay%20·%20brown-fab387)
 
 Terminal noise generator for focus and concentration.
 
@@ -30,8 +30,8 @@ cargo install --path .
 
 ```bash
 noiz                    # brown noise (default, 30% vol)
-noiz white              # white noise
 noiz pink               # pink noise
+noiz clay               # between pink and brown
 noiz brown 45m          # timer, fade out after 45 minutes
 noiz brown 1h           # any duration: 30s, 15m, 2h, etc.
 noiz pink -v 0.5        # set noise volume (0.0-1.0)
@@ -51,7 +51,7 @@ Source labels highlight the first letter as a keybind hint. The rest lights up i
 
 | Row | Options | Keys |
 |-----|---------|------|
-| **noise** | off, white, pink, brown | `n` cycle, `N` toggle on/off |
+| **noise** | off, pink, clay, brown | `n` cycle, `N` toggle on/off |
 | **bin** | off, delta, theta, alpha, beta, gamma | `b` cycle, `B` toggle on/off |
 | **rain** | off, light, calm, heavy | `r` cycle, `R` toggle on/off |
 
@@ -71,7 +71,7 @@ Shift toggles remember your last active setting per source.
 
 | Key | Action |
 |-----|--------|
-| `t` | Timer presets: 15m → 45m → 1h → off. Fades out + morse "end" signal |
+| `t` | Timer presets: 15m → 45m → 1h → off. Fades out + morse "PAUS" signal |
 | `h`/`l` or `←`/`→` on the timer row | ±1 minute (select the `tmr` row to tweak) |
 | `Shift`+`h`/`l` or `Shift`+`←`/`→` on the timer row | ±1 second |
 | `m` | Mute/unmute (0.4s fade) |
@@ -84,8 +84,8 @@ Shift toggles remember your last active setting per source.
 
 | Type | Description |
 |------|-------------|
-| **white** | Equal energy across all frequencies, gain-balanced for perceived loudness |
 | **pink** | Energy drops 3 dB/octave (natural, balanced) |
+| **clay** | Energy drops 4.5 dB/octave (halfway between pink and brown) |
 | **brown** | Energy drops 6 dB/octave (deep, dark, lowpass-filtered for warmth) |
 
 Each noise generator runs independently with its own volume envelope. Transitions between types are seamless with 1.5s crossfade.
@@ -129,7 +129,7 @@ Each sample is turned into a seamless loop once at startup: any baked-in fade-ou
 - **Binaural beats**: pure discrete L/R sine tones, no channel bleed
 - **Rain overlay**: wav samples baked into seamless loops at startup (fade trim, resample to device rate, equal-power crossfade, level normalisation)
 - **Visualizer**: spectrum bars for noise, L/R sweep for binaural, rain drops by intensity
-- **Timer**: preset 15m/45m/1h via `t` in the TUI, or any duration via CLI (`30s`, `2h`, etc.). Fades out, plays a morse "end" signal, stays open
+- **Timer**: preset 15m/45m/1h via `t` in the TUI, or any duration via CLI (`30s`, `2h`, etc.). Fades out, plays a morse "PAUS" signal, stays open
 
 ## Stack
 

@@ -11,7 +11,7 @@ use crate::samples;
 
 pub struct AudioState {
     // Noise
-    pub noise_type: AtomicU8,         // 0=white, 1=pink, 2=brown
+    pub noise_type: AtomicU8,         // 0=off, 1=pink, 2=clay, 3=brown
     pub noise_vol: Mutex<f32>,        // 0.0-1.0
     pub target_noise_vol: Mutex<f32>,
     pub pending_switch: AtomicBool,
@@ -43,7 +43,7 @@ pub struct AudioState {
 impl AudioState {
     pub fn new(noise_vol: f32) -> Self {
         Self {
-            noise_type: AtomicU8::new(3), // brown (0=off, 1=white, 2=pink, 3=brown)
+            noise_type: AtomicU8::new(3), // brown (0=off, 1=pink, 2=clay, 3=brown)
             noise_vol: Mutex::new(noise_vol),
             target_noise_vol: Mutex::new(noise_vol),
             pending_switch: AtomicBool::new(false),
@@ -72,9 +72,9 @@ impl AudioState {
 
 fn noise_mix(t: u8) -> NoiseMix {
     match t {
-        0 => NoiseMix { white: 0.0, pink: 0.0, brown: 0.0 }, // off
-        1 => NoiseMix::white(),
-        2 => NoiseMix::pink(),
+        0 => NoiseMix { pink: 0.0, clay: 0.0, brown: 0.0 }, // off
+        1 => NoiseMix::pink(),
+        2 => NoiseMix::clay(),
         3 => NoiseMix::brown(),
         _ => NoiseMix::brown(),
     }
@@ -105,15 +105,15 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
     let stream_config: cpal::StreamConfig = config.into();
 
     let mut rng = SmallRng::from_entropy();
-    let mut noise_gen = NoiseGen::new();
+    let mut noise_gen = NoiseGen::new(sample_rate);
 
     // Each noise source has its own independent volume envelope
     let init_type = state.noise_type.load(Ordering::Relaxed);
-    let mut white_target: f32 = if init_type == 1 { 1.0 } else { 0.0 };
-    let mut pink_target: f32 = if init_type == 2 { 1.0 } else { 0.0 };
+    let mut pink_target: f32 = if init_type == 1 { 1.0 } else { 0.0 };
+    let mut clay_target: f32 = if init_type == 2 { 1.0 } else { 0.0 };
     let mut brown_target: f32 = if init_type == 3 { 1.0 } else { 0.0 };
-    let mut white_vol: f32 = white_target;
     let mut pink_vol: f32 = pink_target;
+    let mut clay_vol: f32 = clay_target;
     let mut brown_vol: f32 = brown_target;
 
     // Bake seamless rain loops at the device rate; the callback only clones Arcs
@@ -144,24 +144,26 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
     let mut fade_out_vol = 1.0f32;
     let mut pause_vol = 1.0f32;
 
-    // Timer end signal — morse "end": E(.) N(-.) D(-..)
+    // Timer end signal — morse "PAUS": P(.--.) A(.-) U(..-) S(...)
     // Unit=130ms, tone=196Hz (G3), smooth 10ms ramps
     let sig_freq: f32 = 196.0;
     let sig_vol: f32 = 0.18;
     let sig_unit = (sample_rate * 0.13) as usize;
     let sig_ramp = (sample_rate * 0.01) as usize; // 10ms attack/release
     // Pattern: (tone, units) — gaps are silence segments
-    let sig_pattern: [(bool, usize); 11] = [
-        (true, 1), (false, 3),                              // E + gap
-        (true, 3), (false, 1), (true, 1), (false, 3),       // N + gap
-        (true, 3), (false, 1), (true, 1), (false, 1), (true, 1), // D
+    let sig_pattern: [(bool, usize); 23] = [
+        (true, 1), (false, 1), (true, 3), (false, 1),
+        (true, 3), (false, 1), (true, 1), (false, 3),                    // P + gap
+        (true, 1), (false, 1), (true, 3), (false, 3),                    // A + gap
+        (true, 1), (false, 1), (true, 1), (false, 1), (true, 3), (false, 3), // U + gap
+        (true, 1), (false, 1), (true, 1), (false, 1), (true, 1),         // S
     ];
     // Precompute segment start offsets in samples
-    let mut sig_offsets: [usize; 12] = [0; 12];
-    for i in 0..11 {
+    let mut sig_offsets = [0usize; 24];
+    for i in 0..sig_pattern.len() {
         sig_offsets[i + 1] = sig_offsets[i] + sig_pattern[i].1 * sig_unit;
     }
-    let sig_total = sig_offsets[11];
+    let sig_total = sig_offsets[sig_pattern.len()];
     let mut sig_active = false;
     let mut sig_sample: usize = 0;
     let mut sig_phase: f32 = 0.0;
@@ -197,8 +199,8 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
             // Noise type switch — just set targets, envelopes do the rest
             if state.pending_switch.load(Ordering::Relaxed) {
                 let t = state.noise_type.load(Ordering::Relaxed);
-                white_target = if t == 1 { 1.0 } else { 0.0 };
-                pink_target = if t == 2 { 1.0 } else { 0.0 };
+                pink_target = if t == 1 { 1.0 } else { 0.0 };
+                clay_target = if t == 2 { 1.0 } else { 0.0 };
                 brown_target = if t == 3 { 1.0 } else { 0.0 };
                 state.pending_switch.store(false, Ordering::Relaxed);
             }
@@ -258,10 +260,10 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
                 *state.noise_vol.lock().unwrap() = current_noise_vol;
 
                 // Independent per-source envelope ramps
-                if white_vol < white_target { white_vol = (white_vol + ramp_speed).min(white_target); }
-                else if white_vol > white_target { white_vol = (white_vol - ramp_speed).max(white_target); }
                 if pink_vol < pink_target { pink_vol = (pink_vol + ramp_speed).min(pink_target); }
                 else if pink_vol > pink_target { pink_vol = (pink_vol - ramp_speed).max(pink_target); }
+                if clay_vol < clay_target { clay_vol = (clay_vol + ramp_speed).min(clay_target); }
+                else if clay_vol > clay_target { clay_vol = (clay_vol - ramp_speed).max(clay_target); }
                 if brown_vol < brown_target { brown_vol = (brown_vol + ramp_speed).min(brown_target); }
                 else if brown_vol > brown_target { brown_vol = (brown_vol - ramp_speed).max(brown_target); }
 
@@ -322,7 +324,7 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
                 if sig_active {
                     // Find which segment we're in
                     let mut seg_idx = 0;
-                    for i in 0..11 {
+                    for i in 0..sig_pattern.len() {
                         if sig_sample < sig_offsets[i + 1] { seg_idx = i; break; }
                     }
                     let (is_tone, units) = sig_pattern[seg_idx];
@@ -383,7 +385,7 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
                 }
 
                 // Generate noise — all generators run, mixed by their envelopes
-                let mix = NoiseMix { white: white_vol, pink: pink_vol, brown: brown_vol };
+                let mix = NoiseMix { pink: pink_vol, clay: clay_vol, brown: brown_vol };
                 let (nl, nr) = noise_gen.sample(&mut rng, &mix);
 
                 // LFO modulation on noise

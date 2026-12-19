@@ -8,7 +8,7 @@ use ratatui::widgets::{Block, Borders, Padding, Paragraph};
 
 use crate::audio::AudioState;
 
-const NOISE_NAMES: [&str; 4] = ["off", "white", "pink", "brown"];
+const NOISE_NAMES: [&str; 4] = ["off", "pink", "clay", "brown"];
 const BIN_NAMES: [&str; 6] = ["off", "delta", "theta", "alpha", "beta", "gamma"];
 const RAIN_NAMES: [&str; 4] = ["off", "light", "calm", "heavy"];
 
@@ -374,10 +374,10 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
             let anim_w = 10;
 
             // --- Noise spectrum bars ---
-            // Bar heights reflect frequency profile: white=flat, pink=tapers, brown=steep dropoff
+            // Bar heights reflect frequency profile: pink=tapers, clay=between, brown=steep dropoff
             // Modulation drives jitter speed
             // --- Noise spectrum bars ---
-            // Bar heights reflect frequency profile: white=flat, pink=tapers, brown=steep dropoff
+            // Bar heights reflect frequency profile: pink=tapers, clay=between, brown=steep dropoff
             // LFO rate in audio is 0.04 Hz — match that slow drift; depth controls amplitude
             let bar_count = anim_w;
             let noise_bars: Vec<f32> = {
@@ -386,8 +386,8 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                 for i in 0..bar_count {
                     let x = i as f32 / (bar_count - 1) as f32; // 0=low freq, 1=high freq
                     let base = match noise_idx {
-                        1 => 0.7,                          // white: flat
-                        2 => 0.9 - x * 0.5,               // pink: gentle slope
+                        1 => 0.9 - x * 0.5,               // pink: gentle slope
+                        2 => 0.92 - x * 0.25 - x * x * 0.42, // clay: between the two
                         3 => 0.95 - x * x * 0.85,         // brown: steep curve
                         _ => 0.0,
                     };
@@ -762,7 +762,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                         match selected_row {
                             ROW_NOISE => {
                                 let cur = state.noise_type.load(Ordering::Relaxed);
-                                let next = (cur + 1) % 4;
+                                let next = (cur + 1) % NOISE_NAMES.len() as u8;
                                 state.noise_type.store(next, Ordering::Relaxed);
                                 state.pending_switch.store(true, Ordering::Relaxed);
                             }
@@ -800,7 +800,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                         match selected_row {
                             ROW_NOISE => {
                                 let cur = state.noise_type.load(Ordering::Relaxed);
-                                let next = if cur == 0 { 3 } else { cur - 1 };
+                                let next = if cur == 0 { NOISE_NAMES.len() as u8 - 1 } else { cur - 1 };
                                 state.noise_type.store(next, Ordering::Relaxed);
                                 state.pending_switch.store(true, Ordering::Relaxed);
                             }
@@ -836,7 +836,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                     // Quick toggles — cycle through options
                     KeyCode::Char('n') => {
                         let cur = state.noise_type.load(Ordering::Relaxed);
-                        let next = (cur + 1) % 4;
+                        let next = (cur + 1) % NOISE_NAMES.len() as u8;
                         state.noise_type.store(next, Ordering::Relaxed);
                         state.pending_switch.store(true, Ordering::Relaxed);
                     }

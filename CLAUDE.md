@@ -1,6 +1,6 @@
 # noiz
 
-Terminal noise generator in Rust: real-time white, pink and brown noise,
+Terminal noise generator in Rust: real-time pink, clay and brown noise,
 binaural tones and looped rain samples through `cpal`, with a `ratatui` TUI.
 Single crate, no workspace: `src/audio.rs` (engine and cpal callback),
 `src/noise.rs` (generators), `src/samples.rs` (wav loading and loop player),
