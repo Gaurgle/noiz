@@ -1,4 +1,5 @@
 mod audio;
+mod master;
 mod noise;
 mod samples;
 mod tui;
@@ -15,7 +16,7 @@ use audio::AudioState;
 #[command(name = "noiz", version, about = "Terminal noise generator for focus")]
 struct Cli {
     /// Noise type: pink, clay, brown
-    #[arg(default_value = "brown")]
+    #[arg(default_value = "clay")]
     source: String,
 
     /// Timer duration: 45m, 1h, 30s
@@ -101,7 +102,7 @@ fn parse_noise_type(s: &str) -> u8 {
         "pink" | "p" => 1,
         "clay" | "c" => 2,
         "brown" | "b" => 3,
-        _ => 3,
+        _ => 2,
     }
 }
 

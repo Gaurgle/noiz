@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -6,6 +6,7 @@ use cpal::Stream;
 use rand::rngs::SmallRng;
 use rand::SeedableRng;
 
+use crate::master::{LowCut, Tilt};
 use crate::noise::{NoiseMix, NoiseGen};
 use crate::samples;
 
@@ -29,6 +30,8 @@ pub struct AudioState {
     pub rain_pending: AtomicBool,
 
     // Global
+    pub master_vol: AtomicU8,         // percent, scales everything including the timer tones
+    pub tilt_half_db: AtomicI8,       // master tilt in 0.5 dB steps, positive = brighter
     pub paused: AtomicBool,
     pub modulation_depth: Mutex<f32>,
     pub fade_out: AtomicBool,
@@ -43,21 +46,23 @@ pub struct AudioState {
 impl AudioState {
     pub fn new(noise_vol: f32) -> Self {
         Self {
-            noise_type: AtomicU8::new(3), // brown (0=off, 1=pink, 2=clay, 3=brown)
+            noise_type: AtomicU8::new(2), // clay (0=off, 1=pink, 2=clay, 3=brown)
             noise_vol: Mutex::new(noise_vol),
             target_noise_vol: Mutex::new(noise_vol),
             pending_switch: AtomicBool::new(false),
 
             binaural_preset: AtomicU8::new(0), // off
             binaural_freq: Mutex::new(0.0),
-            binaural_base: Mutex::new(140.0), // 300 Hz default carrier
+            binaural_base: Mutex::new(100.0), // default carrier, range 30-120 Hz
             binaural_vol: Mutex::new(0.16),
             binaural_pending: AtomicBool::new(false),
 
             rain_type: AtomicU8::new(0),
-            rain_vol: Mutex::new(0.35),
+            rain_vol: Mutex::new(0.25),
             rain_pending: AtomicBool::new(false),
 
+            master_vol: AtomicU8::new(75),
+            tilt_half_db: AtomicI8::new(0),
             paused: AtomicBool::new(false),
             modulation_depth: Mutex::new(0.08),
             fade_out: AtomicBool::new(false),
@@ -81,7 +86,7 @@ fn noise_mix(t: u8) -> NoiseMix {
 }
 
 /// Binaural presets — only split freq and carrier. No noise changes.
-/// Binaural presets set split freq only. Carrier is user-adjustable (default 300 Hz).
+/// Binaural presets set split freq only. Carrier is user-adjustable (30-120 Hz, default 100).
 fn binaural_preset(t: u8) -> Option<f32> {
     match t {
         1 => Some(2.0),   // delta
@@ -140,6 +145,9 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
 
     // Envelopes
     let mut current_noise_vol: f32 = 0.0;
+    let mut low_cut = LowCut::new(sample_rate);
+    let mut tilt = Tilt::new(sample_rate, 0.0);
+    let mut current_master: f32 = f32::from(state.master_vol.load(Ordering::Relaxed)) / 100.0;
     let mut fade_in_vol = 0.0f32;
     let mut fade_out_vol = 1.0f32;
     let mut pause_vol = 1.0f32;
@@ -184,6 +192,8 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
     let stream = device.build_output_stream(
         &stream_config,
         move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+            let target_master = f32::from(state.master_vol.load(Ordering::Relaxed)) / 100.0;
+            let target_tilt = f32::from(state.tilt_half_db.load(Ordering::Relaxed)) * 0.5;
             let target_nvol = *state.target_noise_vol.lock().unwrap();
             let binaural_split = *state.binaural_freq.lock().unwrap();
             let binaural_base = *state.binaural_base.lock().unwrap();
@@ -255,6 +265,8 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
                     current_noise_vol = (current_noise_vol - vol_speed).max(target_nvol);
                 }
                 *state.noise_vol.lock().unwrap() = current_noise_vol;
+                current_master += (target_master - current_master).clamp(-vol_speed, vol_speed);
+                tilt.glide(target_tilt, 10.0 / sample_rate); // 0.5 dB step in 50 ms
 
                 // Independent per-source envelope ramps
                 if pink_vol < pink_target { pink_vol = (pink_vol + ramp_speed).min(pink_target); }
@@ -421,8 +433,10 @@ pub fn start_audio(state: Arc<AudioState>) -> Result<Stream, String> {
 
                 // Global envelope
                 let envelope = fade_in_vol * fade_out_vol * pause_vol;
-                let final_l = (out_l * envelope + sig_out).clamp(-1.0, 1.0);
-                let final_r = (out_r * envelope + sig_out).clamp(-1.0, 1.0);
+                let (cut_l, cut_r) = low_cut.process(out_l * envelope + sig_out, out_r * envelope + sig_out);
+                let (tilted_l, tilted_r) = tilt.process(cut_l, cut_r);
+                let final_l = (tilted_l * current_master).clamp(-1.0, 1.0);
+                let final_r = (tilted_r * current_master).clamp(-1.0, 1.0);
 
                 match channels {
                     1 => frame[0] = (final_l + final_r) * 0.5,

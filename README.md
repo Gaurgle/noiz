@@ -29,7 +29,7 @@ cargo install --path .
 ## Usage
 
 ```bash
-noiz                    # brown noise (default, 30% vol)
+noiz                    # clay noise (default, 30% vol)
 noiz pink               # pink noise
 noiz clay               # between pink and brown
 noiz brown 45m          # timer, fade out after 45 minutes
@@ -63,8 +63,8 @@ Shift toggles remember your last active setting per source.
 |-----|-------|-------------|
 | **noise** vol | 0-100% | Noise volume |
 | **bin** vol | 0-100% | Binaural tone volume |
-| **rain** vol | 0-100% | Rain sample volume |
-| **tone** | 40-400 Hz | Binaural carrier frequency |
+| **rain** vol | 0-100% | Rain sample volume (starts at 25%) |
+| **tone** | 30-120 Hz | Binaural carrier frequency (starts at 100 Hz) |
 | **mod** | 0-20% | Stereo LFO modulation depth |
 
 ### Other keys
@@ -74,6 +74,8 @@ Shift toggles remember your last active setting per source.
 | `t` | Timer presets: 15m → 45m → 1h → off. Fades out + morse "AR" (end of message) signal |
 | `h`/`l` or `←`/`→` on the timer row | ±1 minute (select the `tmr` row to tweak) |
 | `Shift`+`h`/`l` or `Shift`+`←`/`→` on the timer row | ±1 second |
+| `+` / `-` | Master volume ±5% (starts at 75%, shown in the header). Scales all sources and timer tones |
+| `Shift` + `+` / `-` | Master tilt ±0.5 dB, up to ±4.5 dB around 1 kHz. Plus is brighter, minus is darker |
 | `m` | Mute/unmute (0.4s fade) |
 | `p` | Pause: mute and freeze the timer countdown. Press again to resume |
 | `c` | Compact mode (no border, no animations, short bars, active source only) |
@@ -128,6 +130,7 @@ Each sample is turned into a seamless loop once at startup: any baked-in fade-ou
 - **Stereo modulation**: adjustable slow LFO with different phase per channel
 - **Binaural beats**: pure discrete L/R sine tones, no channel bleed
 - **Rain overlay**: wav samples baked into seamless loops at startup (fade trim, resample to device rate, equal-power crossfade, level normalisation)
+- **Master**: volume, tilt around 1 kHz, and a fixed low cut at 25 Hz (48 dB/octave) against rumble
 - **Visualizer**: spectrum bars for noise, L/R sweep for binaural, rain drops by intensity
 - **Timer**: preset 15m/45m/1h via `t` in the TUI, or any duration via CLI (`30s`, `2h`, etc.). Fades out, plays a morse "AR" (end of message) signal, stays open
 

@@ -3,7 +3,7 @@
 Terminal noise generator in Rust: real-time pink, clay and brown noise,
 binaural tones and looped rain samples through `cpal`, with a `ratatui` TUI.
 Single crate, no workspace: `src/audio.rs` (engine and cpal callback),
-`src/noise.rs` (generators), `src/samples.rs` (wav loading and loop player),
+`src/noise.rs` (generators), `src/master.rs` (master tilt and low cut), `src/samples.rs` (wav loading and loop player),
 `src/tui.rs` (UI and keys), `src/main.rs` (clap entry). Samples live in
 `samples-rain/`, resolved next to the executable or the cwd.
 

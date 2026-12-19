@@ -7,7 +7,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Padding, Paragraph};
 
 use crate::audio::AudioState;
+use crate::master::TILT_MAX_DB;
 
+const TONE_MIN_HZ: f32 = 30.0;
+const TONE_MAX_HZ: f32 = 120.0;
+const MASTER_STEP: i8 = 5; // percent per key press
 const NOISE_NAMES: [&str; 4] = ["off", "pink", "clay", "brown"];
 const BIN_NAMES: [&str; 6] = ["off", "delta", "theta", "alpha", "beta", "gamma"];
 const RAIN_NAMES: [&str; 4] = ["off", "light", "calm", "heavy"];
@@ -36,6 +40,42 @@ fn next_row(current: usize, dir: i32) -> usize {
         r = ((r as i32 + dir).rem_euclid(ROW_COUNT as i32)) as usize;
         if row_selectable(r) { return r; }
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum MasterKey {
+    Volume(i8),
+    Tilt(i8),
+}
+
+/// Maps the +/- keys to volume, and to tilt when shifted. A terminal sends only
+/// the character, and `+` is shifted on a US layout but not on a Swedish one,
+/// so `+` needs the real Shift state.
+fn master_key(c: char, shift: bool) -> MasterKey {
+    match c {
+        '+' if shift => MasterKey::Tilt(1),
+        '?' => MasterKey::Tilt(1),
+        '_' => MasterKey::Tilt(-1),
+        '-' => MasterKey::Volume(-1),
+        _ => MasterKey::Volume(1),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn shift_held() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    }
+    const COMBINED_SESSION: i32 = 0;
+    const FLAG_MASK_SHIFT: u64 = 0x0002_0000;
+    // SAFETY: plain value in, plain value out, no pointers or preconditions
+    unsafe { CGEventSourceFlagsState(COMBINED_SESSION) & FLAG_MASK_SHIFT != 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn shift_held() -> bool {
+    false
 }
 
 // Adjusts the timer by delta_secs (positive to add, negative to subtract),
@@ -92,6 +132,8 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
 
     loop {
         let paused = state.paused.load(Ordering::Relaxed);
+        let master_vol = state.master_vol.load(Ordering::Relaxed);
+        let tilt_db = f32::from(state.tilt_half_db.load(Ordering::Relaxed)) * 0.5;
         let noise_vol = *state.noise_vol.lock().unwrap();
         let noise_idx = state.noise_type.load(Ordering::Relaxed) as usize;
         let bin_preset = state.binaural_preset.load(Ordering::Relaxed) as usize; // 0=off, 1-5
@@ -157,6 +199,10 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
             lines.push(Line::from(vec![
                 Span::styled("  noiz", Style::default().fg(c_bin).add_modifier(Modifier::BOLD)),
                 Span::styled(concat!(" v", env!("CARGO_PKG_VERSION")), Style::default().fg(dim)),
+                Span::styled("   vol ", Style::default().fg(dim)),
+                Span::styled(format!("{master_vol}%"), Style::default().fg(text)),
+                Span::styled("   tilt ", Style::default().fg(dim)),
+                Span::styled(if tilt_db == 0.0 { "flat".to_string() } else { format!("{tilt_db:+.1}") }, Style::default().fg(text)),
                 Span::styled("   ", Style::default()),
                 Span::styled(status_icon, Style::default().fg(status_color)),
                 Span::styled(if paused { " paused" } else { "" }, Style::default().fg(dim)),
@@ -291,7 +337,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
             lines.push(Line::from(rv_line));
 
             // Bin carrier — dimmed bin color
-            let carrier_bar_val = ((bin_base - 40.0) / 360.0).clamp(0.0, 1.0);
+            let carrier_bar_val = ((bin_base - TONE_MIN_HZ) / (TONE_MAX_HZ - TONE_MIN_HZ)).clamp(0.0, 1.0);
             let cv_bar = make_bar(carrier_bar_val, c_bin_dim, bin_active);
             let mut cv_line = label("tone", ROW_BIN_CARRIER, c_bin_dim, bin_active);
             cv_line.push(Span::raw(" "));
@@ -609,6 +655,14 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                         Span::styled("±1 min (shift: ±1 sec)", Style::default().fg(dim)),
                     ]),
                     Line::from(vec![
+                        Span::styled("  + / -             ", Style::default().fg(green)),
+                        Span::styled("master volume", Style::default().fg(dim)),
+                    ]),
+                    Line::from(vec![
+                        Span::styled("  shift + / -       ", Style::default().fg(green)),
+                        Span::styled("tilt bright/dark", Style::default().fg(dim)),
+                    ]),
+                    Line::from(vec![
                         Span::styled("  m                 ", Style::default().fg(green)),
                         Span::styled("mute/unmute", Style::default().fg(dim)),
                     ]),
@@ -722,6 +776,20 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                         }
                     }
                     KeyCode::Char('i') => { show_help = true; }
+                    KeyCode::Char(c @ ('+' | '=' | '?' | '-' | '_')) => {
+                        match master_key(c, shift_held()) {
+                            MasterKey::Volume(dir) => {
+                                let v = state.master_vol.load(Ordering::Relaxed);
+                                let next = v.saturating_add_signed(dir * MASTER_STEP).min(100);
+                                state.master_vol.store(next, Ordering::Relaxed);
+                            }
+                            MasterKey::Tilt(dir) => {
+                                let max = (TILT_MAX_DB * 2.0) as i8;
+                                let t = state.tilt_half_db.load(Ordering::Relaxed);
+                                state.tilt_half_db.store((t + dir).clamp(-max, max), Ordering::Relaxed);
+                            }
+                        }
+                    }
                     KeyCode::Char('m') => {
                         let was_paused = state.paused.load(Ordering::Relaxed);
                         if was_paused && state.fade_out.load(Ordering::Relaxed) {
@@ -785,7 +853,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                             ROW_BIN_CARRIER => {
                                 let mut b = state.binaural_base.lock().unwrap();
                                 let step = if *b < 80.0 { 2.0 } else { 10.0 };
-                                *b = (*b + step).min(400.0);
+                                *b = (*b + step).min(TONE_MAX_HZ);
                             }
                             ROW_MOD => { let mut m = state.modulation_depth.lock().unwrap(); *m = (*m + 0.02).min(0.20); }
                             ROW_TIMER => {
@@ -823,7 +891,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                             ROW_BIN_CARRIER => {
                                 let mut b = state.binaural_base.lock().unwrap();
                                 let step = if *b <= 80.0 { 2.0 } else { 10.0 };
-                                *b = (*b - step).max(40.0);
+                                *b = (*b - step).max(TONE_MIN_HZ);
                             }
                             ROW_MOD => { let mut m = state.modulation_depth.lock().unwrap(); *m = (*m - 0.02).max(0.0); }
                             ROW_TIMER => {
@@ -857,7 +925,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
                     KeyCode::Char('N') => {
                         let cur = state.noise_type.load(Ordering::Relaxed);
                         if cur == 0 {
-                            state.noise_type.store(last_noise.unwrap_or(3), Ordering::Relaxed);
+                            state.noise_type.store(last_noise.unwrap_or(2), Ordering::Relaxed);
                         } else {
                             last_noise = Some(cur);
                             state.noise_type.store(0, Ordering::Relaxed);
@@ -892,4 +960,22 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
 
     ratatui::restore();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn master_keys_match_on_us_and_swedish_layouts() {
+        use MasterKey::{Tilt, Volume};
+        // US: the keys send = and -, shifted + and _
+        assert_eq!(master_key('=', false), Volume(1));
+        assert_eq!(master_key('-', false), Volume(-1));
+        assert_eq!(master_key('+', true), Tilt(1));
+        assert_eq!(master_key('_', true), Tilt(-1));
+        // Swedish: the keys send + and -, shifted ? and _
+        assert_eq!(master_key('+', false), Volume(1));
+        assert_eq!(master_key('?', true), Tilt(1));
+    }
 }
