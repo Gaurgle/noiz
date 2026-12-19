@@ -43,7 +43,7 @@ Everything else is controlled from the TUI: binaural presets, rain overlay, and 
 
 ## TUI Controls
 
-Navigate with `hjkl` (vim) or arrow keys. Selected parameters are shown with `[brackets]`. Press `i` for an in-app info overlay.
+Navigate with `hjkl` (vim) or arrow keys. Selected parameters are shown with `[brackets]`. Press `i` for an in-app info overlay. The header shows the version, as does `noiz --version`.
 
 ### Sources
 

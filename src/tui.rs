@@ -156,6 +156,7 @@ pub fn run_tui(state: Arc<AudioState>, timer_end: Option<Instant>) -> Result<(),
             // Header
             lines.push(Line::from(vec![
                 Span::styled("  noiz", Style::default().fg(c_bin).add_modifier(Modifier::BOLD)),
+                Span::styled(concat!(" v", env!("CARGO_PKG_VERSION")), Style::default().fg(dim)),
                 Span::styled("   ", Style::default()),
                 Span::styled(status_icon, Style::default().fg(status_color)),
                 Span::styled(if paused { " paused" } else { "" }, Style::default().fg(dim)),
