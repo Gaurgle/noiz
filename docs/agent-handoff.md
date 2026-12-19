@@ -27,9 +27,9 @@ NOIZ-4; the lead asks before dispatching anything else.
 ## In flight
 
 - NOIZ-4 (#?): Ready, not dispatched; gate none. Base on current `main`.
-- Spike worktree `.claude/worktrees/SPIKE-scope`, branch
-  `spike/spectroscope` (e616749, base 614cc37): owner demo, not for
-  merge, conflicts with NOIZ-1 in `src/audio.rs`; removal is his call.
+- Spectroscope spike: branch `spike/spectroscope` (e616749, base 614cc37),
+  local and on origin. Owner demo, not for merge, conflicts with `main` in
+  `src/audio.rs` and `src/tui.rs`. Worktree removed 2026-12-19 on his word.
 
 ## Open questions
 
